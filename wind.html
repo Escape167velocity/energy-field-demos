@@ -618,15 +618,24 @@ function documentView(id){
  form+='</div><div class="row split">'+b('doc',r.n?'看关联图示':'看关联记录',recs(p.key)[r.n?0:1].id)+b('locate','回到模型　'+p.id,p.key,'solid')+'</div>';
  modal('资料样张',form)
 }
-const example=[
- ['12:00–14:00',3.1,3.2,7.3,7.5,0,'两台机组电量接近，仍需确认计量时间是否一致。'],
- ['14:00–16:00',3,4,7.0,8.4,18,'14:20 有一条功率限制示例记录。若查看这段时间，还应核对指令范围、风况和测点状态。'],
- ['16:00–18:00',3.7,3.9,8.0,8.2,0,'示例差值缩小。可将两个时段的运行记录并列，复核统计口径和可比时长。']
+// 两个参照口径。有功电量单位 MWh，在界面中统一换算成 kWh。
+const nearby=[
+ ['12:00–14:00',3.1,3.2,7.3,7.5,0,'两台机组电量接近，还需确认时钟和周期是否一致。'],
+ ['14:00–16:00',3,3.8,7.0,8.4,18,'两台机组的来风不同。T-01 还出现了限功率记录，不能直接把邻机电量当成它的应发电量。'],
+ ['16:00–18:00',3.7,3.9,8.0,8.2,0,'示例差值缩小。对照两台机组的运行记录，先核对可比时长。']
 ];
+const histories=[[3040,3160,3190],[3900,4000,4100],[3650,3710,3800]],windMean=[7.4,7.1,7.9];
+const historical=nearby.map(([t,value,,w,,mins],i)=>[t,value,histories[i].reduce((a,b)=>a+b,0)/3000,w,windMean[i],mins,
+ ['电量与历史样本均值接近。先确认三段历史数据都覆盖完整的两小时。',
+ '先调出 14:20 的限功率记录，再看前一天更换风速仪后的复核记录。测量口径不一致时，应重新选择历史样本。',
+ '差值已缩小。可对照前一时段，核一核两段时间的风向、运行状态和可用时长。'][i]]);
+let same=true,example=historical;
+const checkKey=()=>(same?'':'near-')+slot+'-';
+function comparison(flag){same=flag==='self';example=same?historical:nearby;analytics()}
 function analytics(){
  const [time,m1,m2,w1,w2,mins,txt]=example[slot],a=Math.round(m1*1000),b2=Math.round(m2*1000),diff=b2-a;
  const narrow=window.innerWidth<610,W=narrow?408:740,H=278,scale=(W-133)/4200,offset=65;
- let s='<svg class="plot" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="两个机位三个连续时段的模拟电量条形图">';
+ let s='<svg class="plot" viewBox="0 0 '+W+' '+H+'" role="img" aria-label="三个模拟时段的电量对照图">';
  for(let n=0;n<5;n++){
   const l=offset+n*1000*scale;s+='<path d="M'+l+' 18 V246" stroke="#d7e6e4" stroke-dasharray="3 4"/><text x="'+l+'" y="269" fill="#60777d" font-size="13" text-anchor="middle">'+(n*1000)+'</text>'
  }
@@ -638,19 +647,22 @@ function analytics(){
    s+='<rect x="'+offset+'" y="'+l+'" height="19" width="'+(scale*v)+'" rx="3" fill="'+(j?'#7593aa':'#0b8073')+'"/><text font-weight="600" x="'+(offset+7+scale*v)+'" y="'+(l+15)+'" fill="#1a4246" font-size="14">'+v+'</text>'
   }s+='</g>'
  });s+='</svg>';
+ const other=same?'历史均值':'T-02 电量',me=same?'本次电量':'T-01 电量';
  const tasks=[
- ['电量口径是否一致','两台机组均取 '+time+' 的两小时增量。核对起止时刻、倍率和缺失值后再比较。'],
- ['风况能否直接对比','同期平均风速分别为 '+fixed(w1,1)+' 和 '+fixed(w2,1)+' m/s。风速存在差异，不能仅据电量认定设备异常。'],
- ['有没有限功率记录',mins?'演示机位有 '+mins+' 分钟限制记录。需与对应时段的实际出力和调度信息交叉核实，不直接折算损失。':'这一时段的示例台账未登记限制记录，还应核对原始记录是否完整。'],
- ['测点近期是否变更','示例维护记录显示，T-01 上周更换了风速测点。查询复核记录，确认量程、单位和时间对齐情况。']
+ ['限电、停机、检修','先看 T-01 当班记录。'+(mins?'14:20 起有 '+mins+' 分钟限功率记录，须核实影响时长。':'本段没有示例限功率记录，仍需查原始台账。')+'再查停机和检修时段。'],
+ ['电量口径是否一致',(same?'本次和历史样本':'两台机组')+'均取两小时增量。核对起止时刻、计量倍率和缺失值。'],
+ ['风况能否直接对比','两组平均风速分别为 '+fixed(w1,1)+' 和 '+fixed(w2,1)+' m/s。'+(same?'均值相近，还要核风向、波动和测量口径。':'来风有差异，不能只凭电量认定设备异常。')],
+ ['测点近期是否变更','示例记录显示，T-01 前一天更换了风速仪。核对校验记录、量程、单位和时间，确认前后数据能否一起比较。']
  ];
- $('analysis').innerHTML='<section class="panel pad"><div class="row split"><h2>同一时段，电量为什么有差异？</h2><span class="chip">模拟时序 · 无实时连接</span></div><p class="hint" style="margin-top:6px">取虚构的 T-01 与邻近机位 T-02 作对照。选择时段，查看应核对哪些信息。</p><div class="seg" style="margin-top:18px">'+example.map((e,i)=>btn('slot',e[0],i,i===slot)).join('')+'</div><div class="trio">'+[[a,'T-01 电量'],[b2,'T-02 电量'],[diff,'两机差值']].map(([v,k],i)=>'<div class="'+(i===2?'hot':'')+'"><span>'+k+'</span><strong>'+v.toLocaleString('zh-CN')+'</strong><small>kWh</small></div>').join('')+'</div><div class="legend"><span>'+dot('#0b8073')+'T-01</span><span>'+dot('#7593aa')+'T-02</span><span class="small">电量（kWh）</span></div>'+s+'<div class="note"><b>'+time+'</b>　'+txt+'　差值不等于损失电量。</div><div class="row" style="margin-top:17px">'+b('locate','查看 T-01 基础','hoop','sm')+b('locate','查看关联柜 K-02','k2','sm')+'</div></section><aside class="panel in"><div class="row split"><h3>还要查哪几项</h3><span id="checkCount" class="chip"></span></div><p class="hint" style="margin-top:9px">勾选表示已阅读提示。实际判断由专业人员复核。</p><div class="checks">'+tasks.map(([k,v],i)=>'<label><input type="checkbox" data-check="'+slot+'-'+i+'" '+(checked.has(slot+'-'+i)?'checked':'')+'><span><b>'+k+'</b><small>'+v+'</small></span></label>').join('')+'</div><div class="row split">'+b('resetChecks','重置本时段','','plain')+b('note','生成核对摘要','','sm soft')+'</div></aside>';
+ const summary=same?'将 T-01 本次电量与三个风况相近的历史样本对照。':'在同一时段，对照 T-01 与邻近机位 T-02。';
+ const basis=same?'<p class="small" style="margin:6px 0 12px">历史样本　'+histories[slot].map(v=>v.toLocaleString('zh-CN')).join('、')+' kWh，算术均值为 '+b2.toLocaleString('zh-CN')+' kWh。三段虚构样本只用于说明比较方法。</p>':'<p class="small" style="margin:6px 0 12px">同期对照　两台虚构机组选用相同的统计时段。各自的风速和受限时长仍需分别核实。</p>';
+ $('analysis').innerHTML='<section class="panel pad"><div class="row split"><h2>T-01 的电量差异从哪里查起？</h2><span class="chip">模拟时序 · 无实时连接</span></div><p class="hint" style="margin-top:6px">'+summary+'切换参照和时段，查看核对提示。</p><div class="row split" style="margin-top:16px"><div class="seg" aria-label="选择参照">'+btn('compare','同机历史','self',same)+btn('compare','邻机同期','peer',!same)+'</div><div class="seg" aria-label="选择时段">'+example.map((e,i)=>btn('slot',e[0],i,i===slot)).join('')+'</div></div><div class="trio">'+[[a,me],[b2,other],[diff,'电量差值']].map(([v,k],i)=>'<div class="'+(i===2?'hot':'')+'"><span>'+k+'</span><strong>'+v.toLocaleString('zh-CN')+'</strong><small>kWh</small></div>').join('')+'</div><div class="legend"><span>'+dot('#0b8073')+me+'</span><span>'+dot('#7593aa')+other+'</span><span class="small">电量（kWh）</span></div>'+s+basis+'<div class="note"><b>'+time+'</b>　'+txt+'　差值不等于损失电量。</div><div class="row" style="margin-top:17px">'+b('locate','查看 T-01 基础','hoop','sm')+b('locate','查看关联柜 K-02','k2','sm')+'</div></section><aside class="panel in"><div class="row split"><h3>还要查哪几项</h3><span id="checkCount" class="chip"></span></div><p class="hint" style="margin-top:9px">勾选表示已阅读提示。实际判断由专业人员复核。</p><div class="checks">'+tasks.map(([k,v],i)=>'<label><input type="checkbox" data-check="'+checkKey()+i+'" '+(checked.has(checkKey()+i)?'checked':'')+'><span><b>'+k+'</b><small>'+v+'</small></span></label>').join('')+'</div><div class="row split">'+b('resetChecks','重置本时段','','plain')+b('note','生成核对摘要','','sm soft')+'</div></aside>';
  checkCount()
 }
-function checkCount(){$('checkCount').textContent='已看 '+Array.from(checked).filter(s=>s.startsWith(slot+'-')).length+' / 4'}
+function checkCount(){$('checkCount').textContent='已看 '+Array.from(checked).filter(s=>s.startsWith(checkKey())).length+' / 4'}
 function readNote(){
  let [t,a,b2,v,w,m]=example[slot],lines=all('.checks label').map(x=>(x.firstElementChild.checked?'已看':'待看')+'　'+x.lastElementChild.firstElementChild.textContent);
- modal('本时段核对摘要','<p class="kicker">虚构数据 · '+t+'</p><h3>两机电量相差 '+Math.round((b2-a)*1000)+' kWh</h3>'+attrs([['T-01 电量',Math.round(a*1000)+' kWh'],['T-02 电量',Math.round(b2*1000)+' kWh'],['平均风速',v+' / '+w+' m/s'],['T-01 限制记录',m+' 分钟']])+'<div class="note">'+lines.join('<br>')+'</div><p style="margin:12px 0">还需查原始记录，不能据此推断差异原因或给出损失电量。</p>'+b('close','返回核对','','solid'))
+ modal('本时段核对摘要','<p class="kicker">虚构数据 · '+t+'　·　'+(same?'同机历史':'邻机同期')+'</p><h3>电量相差 '+Math.round((b2-a)*1000)+' kWh</h3>'+attrs([['T-01 电量',Math.round(a*1000)+' kWh'],[same?'历史均值':'T-02 电量',Math.round(b2*1000)+' kWh'],['平均风速',v+' / '+w+' m/s'],['T-01 限制记录',m+' 分钟']])+'<div class="note">'+lines.join('<br>')+'</div><p style="margin:12px 0">还需查原始记录，不能据此推断差异原因或给出损失电量。</p>'+b('close','返回核对','','solid'))
 }
 
 function route(){
@@ -678,8 +690,8 @@ const actions={sharePart,
  resetPrices:()=>{for(let p of partList)prices[p.key]=p.price;qRows();toast('已恢复全部演示单价')},
  qcsv:()=>saveCSV('数量试算',[['场景','编号','对象','示例数量','单位','演示单价（元）','试算小计（元）','用途'],...qList().map(p=>[sceneNames[p.scene],p.id,p.title,p.qty,p.unit,prices[p.key],fixed(p.qty*prices[p.key]),'虚构演示，不作工程依据'])]),
  rcsv:()=>saveCSV('资料索引',[['编号','对象','关联资料','资料编号','示例版本','示例日期','编目状态','提示'],...rList().map(r=>[r.p.id,r.p.title,r.title,r.id,r.ver,r.date,r.state,r.tip])]),
- doc:documentView,slot:s=>{slot=+s;analytics()},resetChecks:()=>{for(let i=0;i<4;i++)checked.delete(slot+'-'+i);analytics()},
- note:readNote,close:hideModal,try:route,help,print:()=>window.print(),startAnalysis:()=>{slot=1;changeView('analysis')}
+ doc:documentView,slot:s=>{slot=+s;analytics()},resetChecks:()=>{for(let i=0;i<4;i++)checked.delete(checkKey()+i);analytics()},
+ note:readNote,compare:comparison,close:hideModal,try:route,help,print:()=>window.print(),startAnalysis:()=>{slot=1;same=true;example=historical;changeView('analysis')}
 };
 document.addEventListener('click',e=>{
  const t=e.target.closest('[data-a]');if(t&&!t.disabled&&Object.hasOwn(actions,t.dataset.a))actions[t.dataset.a](t.dataset.v)
@@ -712,7 +724,7 @@ function direct(){
  const key=location.hash.slice(1).toLowerCase(),p=partList.find(p=>p.id.toLowerCase()===key);
  if(p)return changeScene(p.scene,p.key);
  if(Object.hasOwn(sceneNames,key))return changeScene(key);
- if(Object.hasOwn(views,key))return changeView(key);
+ if(key==='analysis'){slot=1;same=true;example=historical}if(Object.hasOwn(views,key))return changeView(key);
  changeScene('yard')
 }
 window.addEventListener('hashchange',direct);
